@@ -1,9 +1,10 @@
 // ONE serverless function for the whole site (public + trainee + admin + AI + payments + email).
 // Zero npm dependencies: Supabase via REST, Groq and Brevo via fetch.
 const crypto = require('crypto');
-const { SUPABASE_URL: SU, SUPABASE_SERVICE_KEY: SK, GROQ_API_KEY: GK, JWT_SECRET: JS, ADMIN_USER: AU, ADMIN_PASS: AP, BREVO_API_KEY: BK, MAIL_FROM: MF, SITE_URL } = process.env;
+let { SUPABASE_URL: SU, SUPABASE_SERVICE_KEY: SK, GROQ_API_KEY: GK, JWT_SECRET: JS, ADMIN_USER: AU, ADMIN_PASS: AP, BREVO_API_KEY: BK, MAIL_FROM: MF, SITE_URL } = process.env;
 // llama-3.3-70b-versatile was shut down by Groq on 16 Aug 2026. Set GROQ_MODEL in Vercel to override the first choice.
 const MODELS = [process.env.GROQ_MODEL, 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.6-27b'].filter(Boolean);
+SU = String(SU || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
 let HOST = '';
 
 const E = (m, c = 400) => Object.assign(new Error(m), { user: m, code: c });
@@ -29,9 +30,18 @@ const SETTING_KEYS = ['hero_title', 'hero_sub', 'about', 'hero_images', 'pass_pe
 const H = { apikey: SK, ...(String(SK).startsWith('eyJ') ? { Authorization: 'Bearer ' + SK } : {}), 'Content-Type': 'application/json' };
 
 async function db(path, method = 'GET', body, prefer = 'return=representation') {
-  const r = await fetch(`${SU}/rest/v1/${path}`, { method, headers: { ...H, Prefer: prefer }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(`${SU}/rest/v1/${path}`, { method, headers: { ...H, Prefer: prefer }, body: body ? JSON.stringify(body) : undefined })
+    .catch((e) => { console.error('Supabase unreachable', e.message); throw E('Cannot reach the database. Check SUPABASE_URL, and that the Supabase project is not paused.', 502); });
   const t = await r.text();
-  if (!r.ok) throw Object.assign(new Error(t), { dup: t.includes('23505') });
+  if (!r.ok) {
+    let j = {}; try { j = JSON.parse(t); } catch {}
+    const hint = r.status === 401 || r.status === 403 ? 'Supabase key rejected: check SUPABASE_SERVICE_KEY (use the service_role / secret key)'
+      : j.code === '42P01' || j.code === 'PGRST205' ? 'A table is missing: run schema.sql to schema7.sql in Supabase SQL Editor, in order'
+      : j.code === '42703' ? 'A column is missing: one of the schema SQL files was not run'
+      : 'Database error ' + r.status + (j.code ? ' (' + j.code + ')' : '');
+    console.error('Supabase', r.status, path.split('?')[0], t.slice(0, 300));
+    throw Object.assign(new Error(t), { dup: t.includes('23505'), user: t.includes('23505') ? undefined : hint, code: t.includes('23505') ? undefined : 502 });
+  }
   return t ? JSON.parse(t) : [];
 }
 async function cnt(table, q = '') {
@@ -195,7 +205,7 @@ async function route(a, b, me, adm) {
       const en = (await db(`enrollments?trainee_id=eq.${me.id}&select=course_id`)).map((e) => e.course_id);
       const [t, courses, done, certs, pays, live, st] = await Promise.all([
         db(`trainees?id=eq.${me.id}&select=first_name,middle_name,last_name,cnic,email`),
-        db(`courses?id=in.(${en.join(',')})&select=id,title,icon,modules(id,title,icon,lessons(id,title,position))&order=position&modules.order=position&modules.lessons.order=position`),
+        (en.length ? db(`courses?id=in.(${en.join(',')})&select=id,title,icon,modules(id,title,icon,lessons(id,title,position))&order=position&modules.order=position&modules.lessons.order=position`) : []),
         db(`progress?trainee_id=eq.${me.id}&select=lesson_id`),
         db(`certificates?trainee_id=eq.${me.id}&revoked=eq.false&select=*`),
         db(`payments?trainee_id=eq.${me.id}&select=course_id,status,created_at&order=created_at.desc`),
