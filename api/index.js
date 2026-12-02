@@ -196,7 +196,8 @@ async function route(a, b, me, adm) {
       return { ok: true };
     }
     case 'admin_login':
-      if (!same(b.user, AU) || !same(b.pass, AP)) throw E('Wrong username or password');
+      if (!S(AU) || !S(AP)) throw E('Admin login is not set up: add ADMIN_USER and ADMIN_PASS in Vercel Environment Variables (Production), then redeploy', 503);
+      if (!same(S(b.user).toLowerCase(), S(AU).toLowerCase()) || !same(S(b.pass), S(AP))) throw E('Wrong username or password');
       return { token: sign({ r: 'a' }) };
 
     // ---------- trainee ----------
