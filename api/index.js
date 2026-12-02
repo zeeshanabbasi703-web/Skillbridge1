@@ -197,7 +197,11 @@ async function route(a, b, me, adm) {
     }
     case 'admin_login':
       if (!S(AU) || !S(AP)) throw E('Admin login is not set up: add ADMIN_USER and ADMIN_PASS in Vercel Environment Variables (Production), then redeploy', 503);
-      if (!same(S(b.user).toLowerCase(), S(AU).toLowerCase()) || !same(S(b.pass), S(AP))) throw E('Wrong username or password');
+      {
+        const uOk = same(S(b.user).toLowerCase(), S(AU).toLowerCase()), pOk = same(S(b.pass), S(AP));
+        // TEMPORARY DIAGNOSTIC (v3): remove the bracket part once login works.
+        if (!uOk || !pOk) throw E(`Wrong username or password [v3 user:${uOk ? 'ok' : 'BAD'} pass:${pOk ? 'ok' : 'BAD'} | typed lengths user:${S(b.user).length} pass:${S(b.pass).length} | Vercel lengths user:${S(AU).length} pass:${S(AP).length}]`);
+      }
       return { token: sign({ r: 'a' }) };
 
     // ---------- trainee ----------
