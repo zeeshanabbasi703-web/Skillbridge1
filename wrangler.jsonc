@@ -1,0 +1,11 @@
+{
+  "name": "skillbridge1",
+  "main": "worker-entry.js",
+  "compatibility_date": "2026-12-18",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  }
+}
